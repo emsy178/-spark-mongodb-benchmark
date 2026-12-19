@@ -1,0 +1,1 @@
+query,scenario,run,seconds,partitions,max_task_ms,shuffle_read_bytes,shuffle_write_bytes,spill_bytes,cache_bytes,documents_written,notes

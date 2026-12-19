@@ -1,0 +1,6 @@
+__pycache__/
+.env
+data/*
+!data/.gitkeep
+results/events/*
+!results/events/.gitkeep
