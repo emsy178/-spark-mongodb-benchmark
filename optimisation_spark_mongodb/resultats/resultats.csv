@@ -1,0 +1,31 @@
+technique,variante,requete,essai,temps_s,documents_lus,octets_lus,shuffle_lecture_octets,shuffle_ecriture_octets,taches,memoire_cache_octets,duree_tache_max_ms,partitions
+c_partition,référence : aucune option (défaut = AutoBucketPartitioner 64 Mo),S3,1,43.33,9551921,0,297246,297246,30,0,14272.0,29
+c_partition,référence : aucune option (défaut = AutoBucketPartitioner 64 Mo),S3,2,39.29,9551921,0,297321,297321,30,0,14188.0,29
+c_partition,référence : aucune option (défaut = AutoBucketPartitioner 64 Mo),S3,3,31.43,9551921,0,297138,297138,30,0,13762.0,29
+c_partition,référence : aucune option (défaut = AutoBucketPartitioner 64 Mo),S3,4,26.99,9551921,0,297250,297250,30,0,8187.0,29
+c_partition,référence : aucune option (défaut = AutoBucketPartitioner 64 Mo),S3,5,28.92,9551921,0,297449,297449,30,0,10915.0,29
+c_partition,AutoBucketPartitioner 32 Mo,S3,1,29.78,9551921,0,583876,583876,59,0,5722.0,58
+c_partition,AutoBucketPartitioner 32 Mo,S3,2,27.91,9551921,0,583759,583759,59,0,5793.0,58
+c_partition,AutoBucketPartitioner 32 Mo,S3,3,36.77,9551921,0,583802,583802,59,0,7360.0,58
+c_partition,AutoBucketPartitioner 32 Mo,S3,4,27.28,9551921,0,583502,583502,59,0,6059.0,58
+c_partition,AutoBucketPartitioner 32 Mo,S3,5,23.13,9551921,0,583796,583796,59,0,4739.0,58
+c_partition,AutoBucketPartitioner 128 Mo,S3,1,67.27,9551921,0,156310,156310,16,0,45796.0,15
+c_partition,AutoBucketPartitioner 128 Mo,S3,2,52.07,9551921,0,156337,156337,16,0,28131.0,15
+c_partition,AutoBucketPartitioner 128 Mo,S3,3,66.4,9551921,0,156240,156240,16,0,35863.0,15
+c_partition,AutoBucketPartitioner 128 Mo,S3,4,67.08,9551921,0,156392,156392,16,0,41526.0,15
+c_partition,AutoBucketPartitioner 128 Mo,S3,5,62.45,9551921,0,156277,156277,16,0,31175.0,15
+c_partition,SamplePartitioner 32 Mo,S3,1,41.68,9551921,0,590020,590020,60,0,12322.0,59
+c_partition,SamplePartitioner 32 Mo,S3,2,33.08,9551921,0,587233,587233,60,0,8068.0,59
+c_partition,SamplePartitioner 32 Mo,S3,3,34.13,9551921,0,585968,585968,60,0,7741.0,59
+c_partition,SamplePartitioner 32 Mo,S3,4,33.82,9551921,0,591460,591460,60,0,8192.0,59
+c_partition,SamplePartitioner 32 Mo,S3,5,32.28,9551921,0,591180,591180,60,0,7447.0,59
+c_partition,SamplePartitioner 64 Mo,S3,1,29.94,9551921,0,307238,307238,31,0,13101.0,30
+c_partition,SamplePartitioner 64 Mo,S3,2,20.45,9551921,0,307078,307078,31,0,7893.0,30
+c_partition,SamplePartitioner 64 Mo,S3,3,27.28,9551921,0,305800,305800,31,0,13033.0,30
+c_partition,SamplePartitioner 64 Mo,S3,4,18.98,9551921,0,306889,306889,31,0,9952.0,30
+c_partition,SamplePartitioner 64 Mo,S3,5,20.36,9551921,0,306531,306531,31,0,8910.0,30
+c_partition,SamplePartitioner 128 Mo,S3,1,36.18,9551921,0,165758,165758,17,0,24789.0,16
+c_partition,SamplePartitioner 128 Mo,S3,2,41.7,9551921,0,165221,165221,17,0,34734.0,16
+c_partition,SamplePartitioner 128 Mo,S3,3,39.39,9551921,0,166316,166316,17,0,31775.0,16
+c_partition,SamplePartitioner 128 Mo,S3,4,35.78,9551921,0,166537,166537,17,0,25123.0,16
+c_partition,SamplePartitioner 128 Mo,S3,5,27.62,9551921,0,166706,166706,17,0,18089.0,16
