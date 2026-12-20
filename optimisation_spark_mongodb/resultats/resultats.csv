@@ -29,3 +29,4 @@ c_partition,SamplePartitioner 128 Mo,S3,2,41.7,9551921,0,165221,165221,17,0,3473
 c_partition,SamplePartitioner 128 Mo,S3,3,39.39,9551921,0,166316,166316,17,0,31775.0,16
 c_partition,SamplePartitioner 128 Mo,S3,4,35.78,9551921,0,166537,166537,17,0,25123.0,16
 c_partition,SamplePartitioner 128 Mo,S3,5,27.62,9551921,0,166706,166706,17,0,18089.0,16
+c_partition,PaginateBySizePartitioner 32 Mo,S3,1,1448.45,9551921,0,583319,583319,59,0,7011.0,58
