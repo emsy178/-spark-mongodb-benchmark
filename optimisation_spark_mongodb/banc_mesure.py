@@ -18,6 +18,7 @@ from pymongo import MongoClient
 
 import requetes as R
 from config import BASE, MONGO_URI, creer_session, lire
+from variantes_c import VARIANTES as _VARIANTES_C
 
 REPETITIONS = 5
 FICHIER = "resultats/resultats.csv"
@@ -37,10 +38,30 @@ def trajets(options=None):
 
 
 def metriques_spark():
-    """Totaux de toutes les étapes Spark terminées, lus dans l'API de Spark UI."""
+    """Totaux de toutes les étapes Spark terminées, lus dans l'API de Spark UI.
+    La clé _stage_ids (liste des identifiants d'étapes déjà vues) sert uniquement
+    à la technique c (durée de la tâche la plus lente) ; les autres techniques
+    l'ignorent, comme toute clé qu'elles ne lisent pas explicitement."""
     etapes = json.load(urllib.request.urlopen(API + "/stages?status=complete"))
     cles = ["inputRecords", "inputBytes", "shuffleReadBytes", "shuffleWriteBytes", "numTasks"]
-    return {cle: sum(etape[cle] for etape in etapes) for cle in cles}
+    totaux = {cle: sum(etape[cle] for etape in etapes) for cle in cles}
+    totaux["_stage_ids"] = {etape["stageId"] for etape in etapes}
+    return totaux
+
+
+def duree_tache_max_ms(ids_etapes):
+    """Durée (ms) de la tâche la plus lente parmi les étapes données (API Spark UI).
+    Utilisée uniquement par la technique c (mesurer_taches=True)."""
+    pire = 0.0
+    for sid in ids_etapes:
+        try:
+            quantiles = json.load(urllib.request.urlopen(
+                f"{API}/stages/{sid}/0/taskSummary?quantiles=1.0"))
+            valeurs = quantiles.get("executorRunTime") or [0]
+            pire = max(pire, max(valeurs))
+        except Exception:
+            pass
+    return pire
 
 
 def memoire_cache():
@@ -48,17 +69,48 @@ def memoire_cache():
     return sum(rdd["memoryUsed"] for rdd in json.load(urllib.request.urlopen(API + "/storage/rdd")))
 
 
-def mesurer(technique, variante, requete, fonction, conf=None, infos=None):
-    """Une exécution d'échauffement, puis REPETITIONS exécutions mesurées."""
+def mesurer(technique, variante, requete, fonction, conf=None, infos=None,
+            mesurer_taches=False, verifier=None, verbeux=False):
+    """Une exécution d'échauffement, puis REPETITIONS exécutions mesurées.
+
+    mesurer_taches : si True, ajoute la durée (ms) de la tâche la plus lente
+        de chaque essai (coûte un appel API supplémentaire par étape créée ;
+        réservé à la technique c pour ne pas ralentir les autres techniques).
+    verifier : fonction optionnelle (variante, retour_echauffement) -> None,
+        appelée sur le résultat de l'exécution d'échauffement pour vérifier
+        l'équivalence logique entre variantes (technique c).
+    verbeux : si True, affiche la progression détaillée (échauffement, chaque
+        répétition, métriques, erreurs) en temps réel avec flush=True. Laissé
+        à False par défaut pour ne rien changer à l'affichage des techniques
+        a, b, d, e, f, qui ne passent pas ce paramètre."""
     for cle, valeur in (conf or {}).items():
         spark.conf.set(cle, valeur)
-    fonction()
+    if verbeux:
+        print(f"    échauffement ({requete}, {variante})...", end=" ", flush=True)
+    debut_echauffement = time.perf_counter()
+    try:
+        retour_echauffement = fonction()
+    except Exception as exc:
+        if verbeux:
+            print(f"ERREUR pendant l'échauffement : {exc}", flush=True)
+        raise
+    if verbeux:
+        print(f"terminé en {time.perf_counter() - debut_echauffement:.1f} s", flush=True)
+    if verifier is not None:
+        verifier(variante, retour_echauffement)
     temps = []
     for essai in range(1, REPETITIONS + 1):
+        if verbeux:
+            print(f"    répétition {essai}/{REPETITIONS}...", end=" ", flush=True)
         spark.catalog.clearCache()
         avant = metriques_spark()
         debut = time.perf_counter()
-        retour = fonction()
+        try:
+            retour = fonction()
+        except Exception as exc:
+            if verbeux:
+                print(f"ERREUR : {exc}", flush=True)
+            raise
         duree = time.perf_counter() - debut
         apres = metriques_spark()
         ligne = {"technique": technique, "variante": variante, "requete": requete,
@@ -69,14 +121,22 @@ def mesurer(technique, variante, requete, fonction, conf=None, infos=None):
                  "shuffle_ecriture_octets": apres["shuffleWriteBytes"] - avant["shuffleWriteBytes"],
                  "taches": apres["numTasks"] - avant["numTasks"],
                  "memoire_cache_octets": memoire_cache()}
+        if mesurer_taches:
+            nouvelles_etapes = apres["_stage_ids"] - avant["_stage_ids"]
+            ligne["duree_tache_max_ms"] = round(duree_tache_max_ms(nouvelles_etapes), 1)
         ligne.update(infos or {})
         if isinstance(retour, dict):
             ligne.update(retour)
         resultats.append(ligne)
         temps.append(duree)
+        if verbeux:
+            extra = f", tâche max {ligne['duree_tache_max_ms']} ms" if mesurer_taches else ""
+            print(f"{duree:.2f} s (documents lus : {ligne['documents_lus']}, "
+                  f"tâches : {ligne['taches']}, shuffle lecture : {ligne['shuffle_lecture_octets']} o"
+                  f"{extra})", flush=True)
     for cle in (conf or {}):
         spark.conf.unset(cle)
-    print(f"{technique:12} {requete:3} {variante:40} médiane {statistics.median(temps):7.2f} s")
+    print(f"{technique:12} {requete:3} {variante:40} médiane {statistics.median(temps):7.2f} s", flush=True)
 
 
 def technique_a():
@@ -109,19 +169,79 @@ def technique_b():
     collection.drop_indexes()
 
 
+def _normaliser(lignes):
+    """Transforme un résultat .collect() en une forme comparable, indépendante
+    de l'ordre des lignes (l'ordre des partitions ne doit pas changer le fond)."""
+    return sorted(tuple(sorted(r.asDict().items())) for r in lignes)
+
+
+def _verificateur(etat_reference, nom_requete):
+    """Compare chaque variante à la première exécutée (la référence). Lève une
+    erreur si le partitionneur change le résultat logique, pas seulement la
+    performance — exigence du point 5 du protocole (mêmes résultats)."""
+    def verifier(variante, retour):
+        resultat = _normaliser(retour)
+        if etat_reference["valeur"] is None:
+            etat_reference["valeur"] = resultat
+            etat_reference["variante"] = variante
+        elif resultat != etat_reference["valeur"]:
+            raise AssertionError(
+                f"{nom_requete} : résultat différent pour la variante « {variante} » "
+                f"par rapport à « {etat_reference['variante']} ». Le partitionneur "
+                "modifie le résultat logique, pas seulement la performance.")
+    return verifier
+
+
 def technique_c():
-    """c) Partitionneur du connecteur et taille des partitions."""
-    p = "com.mongodb.spark.sql.connector.read.partitioner."
-    variantes = {
-        "référence : AutoBucketPartitioner 64 Mo": {},
-        "SamplePartitioner 32 Mo": {"partitioner": p + "SamplePartitioner", "partitioner.options.partition.size": "32"},
-        "SamplePartitioner 64 Mo": {"partitioner": p + "SamplePartitioner", "partitioner.options.partition.size": "64"},
-        "SamplePartitioner 128 Mo": {"partitioner": p + "SamplePartitioner", "partitioner.options.partition.size": "128"},
-        "PaginateBySizePartitioner 64 Mo": {"partitioner": p + "PaginateBySizePartitioner"},
-    }
-    for nom, options in variantes.items():
-        mesurer("c_partition", nom, "S3", lambda: R.s3(trajets(options)))
-        mesurer("c_partition", nom, "C1", lambda: R.c1(trajets(options), zones))
+    """c) Partitionneur du connecteur et taille des partitions.
+    Dix variantes : la référence (aucune option, comportement par défaut du
+    connecteur) puis les trois partitionneurs déclinés à 32/64/128 Mo. La
+    variante « AutoBucketPartitioner 64 Mo (explicite) » sert de témoin : elle
+    doit se comporter comme la référence, qui laisse le connecteur choisir
+    lui-même ce même partitionneur par défaut.
+
+    Filtre optionnel pour exécuter un sous-ensemble (test préliminaire ou
+    relance manuelle d'un seul scénario), sans toucher au code :
+      TECHNIQUE_C_FILTRE="référence,32 Mo" docker compose exec spark python -u banc_mesure.py c
+    Ne conserve que les variantes dont le nom contient au moins un des
+    fragments (insensible à la casse), séparés par des virgules."""
+    variantes = dict(_VARIANTES_C)  # copie : source unique de vérité = variantes_c.py
+
+    filtre = os.environ.get("TECHNIQUE_C_FILTRE")
+    if filtre:
+        fragments = [f.strip().lower() for f in filtre.split(",") if f.strip()]
+        variantes = {nom: opts for nom, opts in variantes.items()
+                     if any(f in nom.lower() for f in fragments)}
+        print(f"TECHNIQUE_C_FILTRE={filtre!r} -> {len(variantes)} variante(s) retenue(s) : "
+              f"{list(variantes)}", flush=True)
+        if not variantes:
+            print("Aucune variante ne correspond au filtre, rien à exécuter.", flush=True)
+            return
+
+    total = len(variantes) * 2  # S3 et C1
+    compteur = 0
+    ref_s3 = {"valeur": None, "variante": None}
+    ref_c1 = {"valeur": None, "variante": None}
+    for num_variante, (nom, options) in enumerate(variantes.items(), start=1):
+        print(f"\n=== Variante {num_variante}/{len(variantes)} : {nom} ===", flush=True)
+        partitioner = options.get("partitioner", "défaut connecteur (AutoBucketPartitioner)").rsplit(".", 1)[-1]
+        taille = (options.get("partitioner.options.chunkSize")
+                  or options.get("partitioner.options.partition.size") or "64 (défaut)")
+        print(f"    partitionneur : {partitioner} — taille de partition : {taille} Mo", flush=True)
+
+        partitions = trajets(options).rdd.getNumPartitions()
+        infos = {"partitions": partitions}
+        print(f"    partitions Spark réellement créées pour cette lecture : {partitions}", flush=True)
+
+        compteur += 1
+        print(f"  -- [{compteur}/{total}] requête S3 --", flush=True)
+        mesurer("c_partition", nom, "S3", lambda options=options: R.s3(trajets(options)),
+                infos=infos, mesurer_taches=True, verifier=_verificateur(ref_s3, "S3"), verbeux=True)
+
+        compteur += 1
+        print(f"  -- [{compteur}/{total}] requête C1 --", flush=True)
+        mesurer("c_partition", nom, "C1", lambda options=options: R.c1(trajets(options), zones),
+                infos=infos, mesurer_taches=True, verifier=_verificateur(ref_c1, "C1"), verbeux=True)
 
 
 def technique_d():
