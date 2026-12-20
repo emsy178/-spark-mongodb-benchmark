@@ -1,0 +1,23 @@
+# Lance deux conteneurs : la base MongoDB et un conteneur Spark (PySpark en mode local).
+services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27018:27017"     # 27018 sur ton poste, pour Compass ; Spark, lui, passe par mongo:27017
+    volumes:
+      - mongo-data:/data/db
+
+  spark:
+    build: .
+    volumes:
+      - .:/app            # le dossier du projet est partagé avec le conteneur
+    ports:
+      - "4040:4040"       # interface Spark UI : http://localhost:4040
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+    depends_on:
+      - mongo
+    command: sleep infinity   # le conteneur reste allumé ; on y lance les scripts
+
+volumes:
+  mongo-data:
